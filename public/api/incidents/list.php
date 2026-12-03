@@ -218,4 +218,8 @@ try {
        $e->getMessage()
    );
 
-   mdrrmoIncidentListResponse(500
+   mdrrmoIncidentListResponse(500, [
+       'success' => false,
+       'message' => 'Unable to retrieve incident reports. Check the Render server logs.'
+   ]);
+}
