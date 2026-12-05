@@ -7,9 +7,6 @@ declare(strict_types=1);
  * POST /api/incidents/create.php
  */
 
-// Remove any previous PHP-generated CORS header.
-header_remove('Access-Control-Allow-Origin');
-
 $allowedOrigins = [
     'https://mdrrmo-constituents-xrak.hatchable.site',
     'https://mdrrmo-constituents-kc99.hatchable.site'
