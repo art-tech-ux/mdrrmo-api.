@@ -1,18 +1,11 @@
-
-
 <?php
 declare(strict_types=1);
 
-/**
- * MDRRMO Emergency Reporting API
- * POST /api/incidents/create.php
- */
-
 $allowedOrigins = [
-    'https://mdrrmo-constituents-xrak.hatchable.site',
+    'https://mdrrmo-constituents-xrak.hatchable.site'
 ];
 
-$requestOrigin = $_SERVER['HTTP_ORIGIN'] ?? '';
+$origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Vary: Origin');
@@ -20,11 +13,10 @@ header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 header('Access-Control-Max-Age: 86400');
 
-if (in_array($requestOrigin, $allowedOrigins, true)) {
-    header('Access-Control-Allow-Origin: ' . $requestOrigin);
+if (in_array($origin, $allowedOrigins, true)) {
+    header('Access-Control-Allow-Origin: ' . $origin);
 }
 
-// Respond to browser preflight requests.
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
