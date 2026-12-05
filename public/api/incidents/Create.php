@@ -1,4 +1,3 @@
-
 <?php
 declare(strict_types=1);
 
@@ -7,36 +6,43 @@ declare(strict_types=1);
  * POST /api/incidents/create.php
  */
 
+header('Content-Type: application/json; charset=utf-8');
+header('Vary: Origin');
+
 $allowedOrigins = [
-    'https://mdrrmo-constituents-xrak.hatchable.site',
+    'https://mdrrmo-constituents-xrak.hatchable.site'
 ];
 
 $requestOrigin = $_SERVER['HTTP_ORIGIN'] ?? '';
-
-header('Content-Type: application/json; charset=utf-8');
-header('Vary: Origin');
-header('Access-Control-Allow-Methods: POST, OPTIONS');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-header('Access-Control-Max-Age: 86400');
 
 if (in_array($requestOrigin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Origin: ' . $requestOrigin);
 }
 
-// Respond to browser preflight requests.
+header('Access-Control-Allow-Methods: POST, OPTIONS');
+header('Access-Control-Allow-Headers: Content-Type, Authorization');
+header('Access-Control-Max-Age: 86400');
+
+// JSON response helper
+function respond(int $status, array $data): void
+{
+    http_response_code($status);
+
+    echo json_encode(
+        $data,
+        JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+    );
+
+    exit;
+}
+
+// Handle browser preflight exactly once
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
 }
 
-
-// Handle preflight request only once
-if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(204);
-    exit;
-}
-
-// Only allow POST requests
+// Only accept POST
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST, OPTIONS');
 
@@ -45,18 +51,6 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         'message' => 'Use POST to submit an emergency report.'
     ]);
 }
-
-try {
-
-    // Database connection
-    // Assumes src is located in the repository root.
-    require_once __DIR__ . '/../../src/db_connection.php';
-
-    if (!function_exists('getDatabaseConnection')) {
-        throw new RuntimeException(
-            'Database connection helper was not loaded.'
-        );
-    }
 
     // Receive FormData
     $emergencyType = trim((string)($_POST['emergency_type'] ?? ''));
