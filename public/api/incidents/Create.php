@@ -1,3 +1,4 @@
+
 <?php
 declare(strict_types=1);
 
@@ -31,6 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
     exit;
 }
+
 
 // Handle preflight request only once
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
