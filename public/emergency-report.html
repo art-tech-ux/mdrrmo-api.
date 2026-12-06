@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="theme-color" content="#b91c1c">
+    <meta name="description" content="MDRRMO Emergency Reporting System. Report emergencies and request assistance.">
+
+    <title>Emergency Reporting | MDRRMO</title>
+
+    <style>
+        :root {
+            --primary: #b91c1c;
+            --primary-dark: #991b1b;
+            --background: #f3f4f6;
+            --surface: #ffffff;
+            --text: #1f2937;
+            --muted: #6b7280;
+            --border: #e5e7eb;
+            --success: #166534;
+            --danger: #991b1b;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, Helvetica, sans-serif;
+            background: var(--background);
+            color: var(--text);
+            line-height: 1.6;
+        }
+
+        header {
+            background: var(--primary);
+            color: white;
+            padding: 22px 16px;
+            text-align: center;
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 25px;
+        }
+
+        header p {
+            margin: 5px 0 0;
+            font-size: 14px;
+        }
+
+        .container {
+            max-width: 760px;
+            width: calc(100% - 30px);
+            margin: 30px auto;
+        }
+
+        .card {
+            background: var(--surface);
+            border-radius: 14px;
+            padding: 25px;
+            box-shadow: 0 4px 15px rgba(0,0,0,.07);
+        }
+
+        .notice {
+            background: #fff7ed;
+            border-left: 5px solid #f97316;
+            padding: 13px;
+            margin-bottom: 22px;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+        .form-group {
+            margin-bottom: 19px;
+        }
+
+        label {
+            display: block;
+            font-weight: bold;
+            margin-bottom: 7px;
+        }
+
+        .required {
+            color: var(--danger);
+        }
+
+        input,
+        select,
+        textarea {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            font-size: 15px;
+            background: white;
+            color: var(--text);
+        }
+
+        input:focus,
+        select:focus,
+        textarea:focus {
+            outline: 2px solid rgba(185, 28, 28, .2);
+            border-color: var(--primary);
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 120px;
+        }
+
+        .help-text {
+            display: block;
+            color: var(--muted);
+            font-size: 12px;
+            margin-top: 5px;
+        }
+
+        .gps-section {
+            background: #f9fafb;
+            border: 1px solid var(--border);
+            padding: 16px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+        }
+
+        .gps-section h3 {
+            margin: 0 0 10px;
+            font-size: 17px;
+        }
+
+        .gps-button {
+            width: 100%;
+            background: #1d4ed8;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            padding: 13px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .gps-button:hover {
+            background: #1e40af;
+        }
+
+        .gps-button:disabled {
+            opacity: .6;
+            cursor: not-allowed;
+        }
+
+        .coordinates {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-top: 14px;
+        }
+
+        .submit-button {
+            width: 100%;
+            padding: 15px;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 17px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .submit-button:hover {
+            background: var(--primary-dark);
+        }
+
+        .submit-button:disabled {
+            opacity: .6;
+            cursor: not-allowed;
+        }
+
+        #emergencyMessage {
+            display: none;
+            padding: 12px;
+            border-radius: 8px;
+            margin-bottom: 18px;
+            overflow-wrap: anywhere;
+        }
+
+        footer {
+            text-align: center;
+            color: var(--muted);
+            padding: 22px 12px;
+            font-size: 13px;
+        }
+
+        @media (max-width: 600px) {
+            .card {
+                padding: 18px;
+            }
+
+            .coordinates {
+                grid-template-columns: 1fr;
+            }
+
+            header h1 {
+                font-size: 21px;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <h1 data-i18n="emergencyTitle">MDRRMO Emergency Reporting</h1>
+        <p data-i18n="emergencySubtitle">
+            Municipal Disaster Risk Reduction and Management Office
+        </p>
+    </header>
+
+    <main class="container">
+
+        <section class="card">
+
+            <h2 data-i18n="reportEmergency">
+                Report an Emergency
+            </h2>
+
+            <div class="notice">
+                <strong>Important:</strong>
+                If someone is in immediate danger, contact your local emergency response team directly. Submitting this form does not guarantee immediate assistance.
+            </div>
+
+            <div id="emergencyMessage"
+                 role="status"
+                 aria-live="polite"></div>
+
+            <form
+                id="emergencyReportForm"
+                enctype="multipart/form-data"
+                method="POST"
+            >
+
+                <!-- EMERGENCY TYPE -->
+
+                <div class="form-group">
+
+                    <label for="emergency_type">
+                        Emergency Type
+                        <span class="required">*</span>
+                    </label>
+
+                    <select
+                        id="emergency_type"
+                        name="emergency_type"
+                        required
+                    >
+                        <option value="">Select emergency type</option>
+                        <option value="Flood">Flood</option>
+                        <option value="Fire">Fire</option>
+                        <option value="Landslide">Landslide</option>
+                        <option value="Road Accident">Road Accident</option>
+                        <option value="Medical Emergency">Medical Emergency</option>
+                        <option value="Storm/Typhoon">Storm/Typhoon</option>
+                        <option value="Earthquake">Earthquake</option>
+                        <option value="Other">Other</option>
+                    </select>
+
+                </div>
+
+                <!-- DESCRIPTION -->
+
+                <div class="form-group">
+
+                    <label for="description">
+                        Emergency Description
+                        <span class="required">*</span>
+                    </label>
+
+                    <textarea
+                        id="description"
+                        name="description"
+                        maxlength="5000"
+                        placeholder="Describe what happened, the exact location, and any immediate danger..."
+                        required
+                    ></textarea>
+
+                    <small class="help-text">
+                        Maximum of 5000 characters.
+                    </small>
+
+                </div>
+
+                <!-- PERSONS AFFECTED -->
+
+                <div class="form-group">
+
+                    <label for="persons_affected">
+                        Number of Persons Affected
+                        <span class="required">*</span>
+                    </label>
+
+                    <input
+                        type="number"
+                        id="persons_affected"
+                        name="persons_affected"
+                        min="0"
+                        step="1"
+                        value="0"
+                        required
+                    >
+
+                </div>
+
+                <!-- GPS LOCATION -->
+
+                <section class="gps-section">
+
+                    <h3>Emergency GPS Location</h3>
+
+                    <p class="help-text">
+                        Allow location access so responders can identify where the emergency is happening.
+                    </p>
+
+                    <button
+                        type="button"
+                        id="getLocationBtn"
+                        class="gps-button"
+                    >
+                        Get My Current Location
+                    </button>
+
+                    <div class="coordinates">
+
+                        <div class="form-group">
+
+                            <label for="latitude">
+                                Latitude
+                                <span class="required">*</span>
+                            </label>
+
+                            <input
+                                type="number"
+                                id="latitude"
+                                name="latitude"
+                                step="any"
+                                placeholder="GPS latitude"
+                                required
+                            >
+
+                        </div>
+
+                        <div class="form-group">
+
+                            <label for="longitude">
+                                Longitude
+                                <span class="required">*</span>
+                            </label>
+
+                            <input
+                                type="number"
+                                id="longitude"
+                                name="longitude"
+                                step="any"
+                                placeholder="GPS longitude"
+                                required
+                            >
+
+                        </div>
+
+                    </div>
+
+                    <input
+                        type="hidden"
+                        id="gps_accuracy"
+                        name="gps_accuracy"
+                    >
+
+                    <small class="help-text">
+                        Please verify that the GPS coordinates point to the emergency location.
+                    </small>
+
+                </section>
+
+                <!-- PHOTO UPLOAD -->
+
+                <div class="form-group">
+
+                    <label for="photo">
+                        Upload Emergency Photo (Optional)
+                    </label>
+
+                    <input
+                        type="file"
+                        id="photo"
+                        name="photo"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                    >
+
+                    <small class="help-text">
+                        Accepted formats: JPEG, PNG, WEBP, GIF. Maximum size: 5 MB.
+                    </small>
+
+                </div>
+
+                <!-- SUBMIT -->
+
+                <button
+                    type="submit"
+                    class="submit-button"
+                >
+                    Submit Emergency Report
+                </button>
+
+            </form>
+
+        </section>
+
+    </main>
+
+    <footer>
+        <p>
+            &copy; <span id="currentYear"></span>
+            MDRRMO Emergency Reporting System.
+        </p>
+
+        <p>
+            For emergency reporting and disaster response coordination.
+        </p>
+    </footer>
+
+    <script>
+        document.getElementById('currentYear').textContent =
+            new Date().getFullYear();
+    </script>
+
+    <!-- Emergency reporting JavaScript -->
+    <script src="emergency-report.js" defer></script>
+
+    <!-- Existing language support, if available -->
+    <script src="language.js" defer></script>
+
+</body>
+</html>
