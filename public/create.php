@@ -5,10 +5,20 @@ declare(strict_types=1);
 |--------------------------------------------------------------------------
 | MDRRMO EMERGENCY REPORT API
 |--------------------------------------------------------------------------
-| Allowed website:
+| Frontend:
 | https://mdrrmo-constituents-xrak.hatchable.site
+|
+| Backend:
+| https://mdrrmo-api-j0d4.onrender.com
+|
+| Database:
+| PostgreSQL - public.emergency_incidents
 |--------------------------------------------------------------------------
 */
+
+// Set JSON response headers.
+header('Content-Type: application/json; charset=utf-8');
+header('Vary: Origin');
 
 // Send a JSON response and stop execution.
 function respond(int $statusCode, array $data): void
@@ -35,8 +45,6 @@ $allowedOrigins = [
 
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
-header('Content-Type: application/json; charset=utf-8');
-header('Vary: Origin');
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 header('Access-Control-Max-Age: 86400');
@@ -45,7 +53,7 @@ if (in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Origin: ' . $origin);
 }
 
-// Handle browser preflight requests once.
+// Handle browser preflight requests.
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(204);
     exit;
@@ -63,14 +71,18 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 
 /*
 |--------------------------------------------------------------------------
-| DATABASE AND REPORT VALIDATION
+| DATABASE AND REPORT PROCESSING
 |--------------------------------------------------------------------------
 */
 
 try {
 
-    // Load database connection.
-    // Assumes src/db_connection.php is in the repository root.
+    /*
+    |--------------------------------------------------------------------------
+    | DATABASE CONNECTION
+    |--------------------------------------------------------------------------
+    */
+
     require_once __DIR__ . '/../../src/db_connection.php';
 
     if (!function_exists('getDatabaseConnection')) {
@@ -79,7 +91,25 @@ try {
         );
     }
 
-    // Receive form data.
+    $pdo = getDatabaseConnection();
+
+    if (!$pdo instanceof PDO) {
+        throw new RuntimeException(
+            'Database connection did not return a PDO instance.'
+        );
+    }
+
+    $pdo->setAttribute(
+        PDO::ATTR_ERRMODE,
+        PDO::ERRMODE_EXCEPTION
+    );
+
+    /*
+    |--------------------------------------------------------------------------
+    | RECEIVE FORM DATA
+    |--------------------------------------------------------------------------
+    */
+
     $emergencyType = trim(
         (string) ($_POST['emergency_type'] ?? '')
     );
@@ -93,7 +123,12 @@ try {
     $longitudeRaw = $_POST['longitude'] ?? null;
     $accuracyRaw = $_POST['gps_accuracy'] ?? null;
 
-    // Allowed emergency types.
+    /*
+    |--------------------------------------------------------------------------
+    | VALIDATE EMERGENCY TYPE
+    |--------------------------------------------------------------------------
+    */
+
     $allowedTypes = [
         'Flood',
         'Fire',
@@ -112,7 +147,12 @@ try {
         ]);
     }
 
-    // Validate description.
+    /*
+    |--------------------------------------------------------------------------
+    | VALIDATE DESCRIPTION
+    |--------------------------------------------------------------------------
+    */
+
     if ($description === '') {
         respond(422, [
             'success' => false,
@@ -123,11 +163,16 @@ try {
     if (strlen($description) > 5000) {
         respond(422, [
             'success' => false,
-            'message' => 'The description must not exceed 5000 characters.'
+            'message' => 'Description must not exceed 5000 characters.'
         ]);
     }
 
-    // Validate persons affected.
+    /*
+    |--------------------------------------------------------------------------
+    | VALIDATE PERSONS AFFECTED
+    |--------------------------------------------------------------------------
+    */
+
     if (
         $personsRaw === null ||
         filter_var($personsRaw, FILTER_VALIDATE_INT) === false ||
@@ -139,7 +184,14 @@ try {
         ]);
     }
 
-    // Validate GPS coordinates.
+    $personsAffected = (int) $personsRaw;
+
+    /*
+    |--------------------------------------------------------------------------
+    | VALIDATE GPS COORDINATES
+    |--------------------------------------------------------------------------
+    */
+
     if (
         !is_numeric($latitudeRaw) ||
         !is_numeric($longitudeRaw)
@@ -152,9 +204,10 @@ try {
 
     $latitude = (float) $latitudeRaw;
     $longitude = (float) $longitudeRaw;
-    $personsAffected = (int) $personsRaw;
 
     if (
+        !is_finite($latitude) ||
+        !is_finite($longitude) ||
         $latitude < -90 ||
         $latitude > 90 ||
         $longitude < -180 ||
@@ -166,13 +219,19 @@ try {
         ]);
     }
 
-    // Validate optional GPS accuracy.
+    /*
+    |--------------------------------------------------------------------------
+    | VALIDATE GPS ACCURACY
+    |--------------------------------------------------------------------------
+    */
+
     $accuracy = null;
 
     if ($accuracyRaw !== null && $accuracyRaw !== '') {
 
         if (
             !is_numeric($accuracyRaw) ||
+            !is_finite((float) $accuracyRaw) ||
             (float) $accuracyRaw < 0
         ) {
             respond(422, [
@@ -188,7 +247,10 @@ try {
     |--------------------------------------------------------------------------
     | OPTIONAL PHOTO VALIDATION
     |--------------------------------------------------------------------------
-    | This validates the photo but does not save it permanently.
+    |
+    | The uploaded photo is validated but is not permanently stored.
+    | photo_path will remain NULL until photo storage is implemented.
+    |--------------------------------------------------------------------------
     */
 
     if (
@@ -210,7 +272,10 @@ try {
             ]);
         }
 
-        if (!is_uploaded_file($_FILES['photo']['tmp_name'])) {
+        if (
+            empty($_FILES['photo']['tmp_name']) ||
+            !is_uploaded_file($_FILES['photo']['tmp_name'])
+        ) {
             respond(422, [
                 'success' => false,
                 'message' => 'Invalid uploaded photo.'
@@ -218,7 +283,10 @@ try {
         }
 
         $finfo = new finfo(FILEINFO_MIME_TYPE);
-        $mime = $finfo->file($_FILES['photo']['tmp_name']);
+
+        $mime = $finfo->file(
+            $_FILES['photo']['tmp_name']
+        );
 
         $allowedMimes = [
             'image/jpeg',
@@ -237,42 +305,93 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | CONNECT TO POSTGRESQL
+    | INSERT EMERGENCY REPORT INTO POSTGRESQL
     |--------------------------------------------------------------------------
     */
 
-    $pdo = getDatabaseConnection();
+    $sql = "
+        INSERT INTO public.emergency_incidents (
+            incident_id,
+            emergency_type,
+            description,
+            persons_affected,
+            latitude,
+            longitude,
+            gps_accuracy,
+            photo_path,
+            status,
+            reported_at,
+            updated_at,
+            geom
+        )
+        VALUES (
+            nextval(
+                'public.emergency_incidents_incident_id_seq'::regclass
+            ),
+            :emergency_type,
+            :description,
+            :persons_affected,
+            :latitude,
+            :longitude,
+            :gps_accuracy,
+            NULL,
+            'reported',
+            CURRENT_TIMESTAMP,
+            CURRENT_TIMESTAMP,
+            ST_SetSRID(
+                ST_MakePoint(
+                    :longitude,
+                    :latitude
+                ),
+                4326
+            )
+        )
+        RETURNING incident_id
+    ";
 
-    if (!$pdo instanceof PDO) {
+    $stmt = $pdo->prepare($sql);
+
+    $stmt->execute([
+        ':emergency_type' => $emergencyType,
+        ':description' => $description,
+        ':persons_affected' => $personsAffected,
+        ':latitude' => $latitude,
+        ':longitude' => $longitude,
+        ':gps_accuracy' => $accuracy
+    ]);
+
+    $incidentId = $stmt->fetchColumn();
+
+    if ($incidentId === false) {
         throw new RuntimeException(
-            'Database connection did not return a PDO instance.'
+            'Emergency report was not inserted.'
         );
     }
 
     /*
     |--------------------------------------------------------------------------
-    | INSERT EMERGENCY REPORT INTO DATABASE
+    | SUCCESS RESPONSE
     |--------------------------------------------------------------------------
-    |
-    | IMPORTANT:
-    | Add your actual SQL INSERT statement here.
-    |
-    | The correct table name and column names are not included
-    | in the code you provided. They must match your PostgreSQL
-    | database structure.
-    |
     */
 
-    // DATABASE INSERT NOT YET CONFIGURED.
-    throw new RuntimeException(
-        'Database INSERT statement has not been configured.'
-    );
+    respond(201, [
+        'success' => true,
+        'message' => 'Emergency report submitted successfully.',
+        'incident_id' => $incidentId,
+        'reference_number' => 'MDRRMO-' . $incidentId
+    ]);
 
 } catch (Throwable $e) {
 
-    // Record the actual error in Render logs.
+    /*
+    |--------------------------------------------------------------------------
+    | ERROR LOGGING
+    |--------------------------------------------------------------------------
+    */
+
     error_log(
-        '[MDRRMO Emergency API] ' . $e->getMessage()
+        '[MDRRMO Emergency API] ' .
+        $e->getMessage()
     );
 
     respond(500, [
