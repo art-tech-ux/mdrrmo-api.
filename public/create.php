@@ -5,22 +5,17 @@ declare(strict_types=1);
 |--------------------------------------------------------------------------
 | MDRRMO EMERGENCY REPORT API
 |--------------------------------------------------------------------------
-| Frontend:
+| Website:
 | https://mdrrmo-constituents-xrak.hatchable.site
 |
-| Backend:
-| https://mdrrmo-api-j0d4.onrender.com
-|
-| Database:
-| PostgreSQL - public.emergency_incidents
+| API:
+| https://mdrrmo-api-j0d4.onrender.com/api/incidents/create.php
 |--------------------------------------------------------------------------
 */
 
-// Set JSON response headers.
 header('Content-Type: application/json; charset=utf-8');
 header('Vary: Origin');
 
-// Send a JSON response and stop execution.
 function respond(int $statusCode, array $data): void
 {
     http_response_code($statusCode);
@@ -53,13 +48,23 @@ if (in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Origin: ' . $origin);
 }
 
-// Handle browser preflight requests.
+/*
+|--------------------------------------------------------------------------
+| HANDLE PREFLIGHT REQUEST
+|--------------------------------------------------------------------------
+*/
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(204);
     exit;
 }
 
-// Only allow POST requests.
+/*
+|--------------------------------------------------------------------------
+| ALLOW POST ONLY
+|--------------------------------------------------------------------------
+*/
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     header('Allow: POST, OPTIONS');
 
@@ -71,25 +76,72 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 
 /*
 |--------------------------------------------------------------------------
-| DATABASE AND REPORT PROCESSING
+| DATABASE FILE DIAGNOSTICS
 |--------------------------------------------------------------------------
 */
 
 try {
 
+    $currentDirectory = __DIR__;
+
+    $databaseFile = __DIR__ . '/../../src/db_connection.php';
+
+    error_log(
+        '[MDRRMO DEBUG] Current directory: ' .
+        $currentDirectory
+    );
+
+    error_log(
+        '[MDRRMO DEBUG] Expected database file: ' .
+        $databaseFile
+    );
+
+    error_log(
+        '[MDRRMO DEBUG] Database file exists: ' .
+        (file_exists($databaseFile) ? 'YES' : 'NO')
+    );
+
+    error_log(
+        '[MDRRMO DEBUG] Database file readable: ' .
+        (is_readable($databaseFile) ? 'YES' : 'NO')
+    );
+
+    error_log(
+        '[MDRRMO DEBUG] Resolved database path: ' .
+        (realpath($databaseFile) ?: 'NOT FOUND')
+    );
+
     /*
     |--------------------------------------------------------------------------
-    | DATABASE CONNECTION
+    | LOAD DATABASE CONNECTION
     |--------------------------------------------------------------------------
     */
 
-    require_once __DIR__ . '/../../src/db_connection.php';
+    if (!file_exists($databaseFile)) {
+        throw new RuntimeException(
+            'Database connection file is missing from the deployed application.'
+        );
+    }
+
+    if (!is_readable($databaseFile)) {
+        throw new RuntimeException(
+            'Database connection file exists but is not readable.'
+        );
+    }
+
+    require_once $databaseFile;
 
     if (!function_exists('getDatabaseConnection')) {
         throw new RuntimeException(
-            'Database connection helper was not loaded.'
+            'getDatabaseConnection() was not found in db_connection.php.'
         );
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | CONNECT TO POSTGRESQL
+    |--------------------------------------------------------------------------
+    */
 
     $pdo = getDatabaseConnection();
 
@@ -163,7 +215,7 @@ try {
     if (strlen($description) > 5000) {
         respond(422, [
             'success' => false,
-            'message' => 'Description must not exceed 5000 characters.'
+            'message' => 'The description must not exceed 5000 characters.'
         ]);
     }
 
@@ -193,6 +245,8 @@ try {
     */
 
     if (
+        $latitudeRaw === null ||
+        $longitudeRaw === null ||
         !is_numeric($latitudeRaw) ||
         !is_numeric($longitudeRaw)
     ) {
@@ -245,11 +299,9 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | OPTIONAL PHOTO VALIDATION
+    | VALIDATE OPTIONAL PHOTO
     |--------------------------------------------------------------------------
-    |
-    | The uploaded photo is validated but is not permanently stored.
-    | photo_path will remain NULL until photo storage is implemented.
+    | Photo is validated but is not permanently stored.
     |--------------------------------------------------------------------------
     */
 
@@ -261,7 +313,7 @@ try {
         if ($_FILES['photo']['error'] !== UPLOAD_ERR_OK) {
             respond(422, [
                 'success' => false,
-                'message' => 'The photo upload failed. Please try again.'
+                'message' => 'The photo upload failed.'
             ]);
         }
 
@@ -305,7 +357,7 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | INSERT EMERGENCY REPORT INTO POSTGRESQL
+    | INSERT EMERGENCY REPORT
     |--------------------------------------------------------------------------
     */
 
@@ -325,9 +377,7 @@ try {
             geom
         )
         VALUES (
-            nextval(
-                'public.emergency_incidents_incident_id_seq'::regclass
-            ),
+            nextval('public.emergency_incidents_incident_id_seq'::regclass),
             :emergency_type,
             :description,
             :persons_affected,
@@ -385,17 +435,25 @@ try {
 
     /*
     |--------------------------------------------------------------------------
-    | ERROR LOGGING
+    | LOG ACTUAL ERROR IN RENDER
     |--------------------------------------------------------------------------
     */
 
     error_log(
         '[MDRRMO Emergency API] ' .
+        get_class($e) .
+        ': ' .
         $e->getMessage()
     );
 
+    /*
+    |--------------------------------------------------------------------------
+    | RETURN SAFE ERROR TO WEBSITE
+    |--------------------------------------------------------------------------
+    */
+
     respond(500, [
         'success' => false,
-        'message' => 'Unable to save the emergency report. Please check the server logs.'
+        'message' => 'Unable to save the emergency report. Please try again later.'
     ]);
 }
