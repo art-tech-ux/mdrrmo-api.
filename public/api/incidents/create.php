@@ -1,3 +1,4 @@
+
 <?php
 declare(strict_types=1);
 
@@ -7,8 +8,14 @@ declare(strict_types=1);
 |--------------------------------------------------------------------------
 | Website:
 | https://mdrrmo-constituents-xrak.hatchable.site
+|
+| API:
+| https://mdrrmo-api-j0d4.onrender.com/api/incidents/create.php
 |--------------------------------------------------------------------------
 */
+
+header('Content-Type: application/json; charset=utf-8');
+header('Vary: Origin');
 
 function respond(int $statusCode, array $data): void
 {
@@ -34,8 +41,6 @@ $allowedOrigins = [
 
 $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
 
-header('Content-Type: application/json; charset=utf-8');
-header('Vary: Origin');
 header('Access-Control-Allow-Methods: POST, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 header('Access-Control-Max-Age: 86400');
@@ -44,13 +49,23 @@ if (in_array($origin, $allowedOrigins, true)) {
     header('Access-Control-Allow-Origin: ' . $origin);
 }
 
-// Handle browser preflight.
+/*
+|--------------------------------------------------------------------------
+| HANDLE PREFLIGHT REQUEST
+|--------------------------------------------------------------------------
+*/
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') === 'OPTIONS') {
     http_response_code(204);
     exit;
 }
 
-// Only allow POST.
+/*
+|--------------------------------------------------------------------------
+| ALLOW POST ONLY
+|--------------------------------------------------------------------------
+*/
+
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     header('Allow: POST, OPTIONS');
 
@@ -62,20 +77,72 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 
 /*
 |--------------------------------------------------------------------------
-| DATABASE AND REPORT PROCESSING
+| DATABASE FILE DIAGNOSTICS
 |--------------------------------------------------------------------------
 */
 
 try {
 
-    // Load PostgreSQL connection.
-    require_once __DIR__ . '/../../src/db_connection.php';
+    $currentDirectory = __DIR__;
+
+    $databaseFile = __DIR__ . '/../../src/db_connection.php';
+
+    error_log(
+        '[MDRRMO DEBUG] Current directory: ' .
+        $currentDirectory
+    );
+
+    error_log(
+        '[MDRRMO DEBUG] Expected database file: ' .
+        $databaseFile
+    );
+
+    error_log(
+        '[MDRRMO DEBUG] Database file exists: ' .
+        (file_exists($databaseFile) ? 'YES' : 'NO')
+    );
+
+    error_log(
+        '[MDRRMO DEBUG] Database file readable: ' .
+        (is_readable($databaseFile) ? 'YES' : 'NO')
+    );
+
+    error_log(
+        '[MDRRMO DEBUG] Resolved database path: ' .
+        (realpath($databaseFile) ?: 'NOT FOUND')
+    );
+
+    /*
+    |--------------------------------------------------------------------------
+    | LOAD DATABASE CONNECTION
+    |--------------------------------------------------------------------------
+    */
+
+    if (!file_exists($databaseFile)) {
+        throw new RuntimeException(
+            'Database connection file is missing from the deployed application.'
+        );
+    }
+
+    if (!is_readable($databaseFile)) {
+        throw new RuntimeException(
+            'Database connection file exists but is not readable.'
+        );
+    }
+
+    require_once $databaseFile;
 
     if (!function_exists('getDatabaseConnection')) {
         throw new RuntimeException(
-            'Database connection helper was not loaded.'
+            'getDatabaseConnection() was not found in db_connection.php.'
         );
     }
+
+    /*
+    |--------------------------------------------------------------------------
+    | CONNECT TO POSTGRESQL
+    |--------------------------------------------------------------------------
+    */
 
     $pdo = getDatabaseConnection();
 
@@ -179,6 +246,8 @@ try {
     */
 
     if (
+        $latitudeRaw === null ||
+        $longitudeRaw === null ||
         !is_numeric($latitudeRaw) ||
         !is_numeric($longitudeRaw)
     ) {
@@ -192,6 +261,8 @@ try {
     $longitude = (float) $longitudeRaw;
 
     if (
+        !is_finite($latitude) ||
+        !is_finite($longitude) ||
         $latitude < -90 ||
         $latitude > 90 ||
         $longitude < -180 ||
@@ -215,6 +286,7 @@ try {
 
         if (
             !is_numeric($accuracyRaw) ||
+            !is_finite((float) $accuracyRaw) ||
             (float) $accuracyRaw < 0
         ) {
             respond(422, [
@@ -230,7 +302,7 @@ try {
     |--------------------------------------------------------------------------
     | VALIDATE OPTIONAL PHOTO
     |--------------------------------------------------------------------------
-    | Photo is validated but not permanently stored yet.
+    | Photo is validated but is not permanently stored.
     |--------------------------------------------------------------------------
     */
 
@@ -253,7 +325,10 @@ try {
             ]);
         }
 
-        if (!is_uploaded_file($_FILES['photo']['tmp_name'])) {
+        if (
+            empty($_FILES['photo']['tmp_name']) ||
+            !is_uploaded_file($_FILES['photo']['tmp_name'])
+        ) {
             respond(422, [
                 'success' => false,
                 'message' => 'Invalid uploaded photo.'
@@ -261,7 +336,10 @@ try {
         }
 
         $finfo = new finfo(FILEINFO_MIME_TYPE);
-        $mime = $finfo->file($_FILES['photo']['tmp_name']);
+
+        $mime = $finfo->file(
+            $_FILES['photo']['tmp_name']
+        );
 
         $allowedMimes = [
             'image/jpeg',
@@ -312,7 +390,10 @@ try {
             CURRENT_TIMESTAMP,
             CURRENT_TIMESTAMP,
             ST_SetSRID(
-                ST_MakePoint(:longitude, :latitude),
+                ST_MakePoint(
+                    :longitude,
+                    :latitude
+                ),
                 4326
             )
         )
@@ -353,9 +434,24 @@ try {
 
 } catch (Throwable $e) {
 
+    /*
+    |--------------------------------------------------------------------------
+    | LOG ACTUAL ERROR IN RENDER
+    |--------------------------------------------------------------------------
+    */
+
     error_log(
-        '[MDRRMO Emergency API] ' . $e->getMessage()
+        '[MDRRMO Emergency API] ' .
+        get_class($e) .
+        ': ' .
+        $e->getMessage()
     );
+
+    /*
+    |--------------------------------------------------------------------------
+    | RETURN SAFE ERROR TO WEBSITE
+    |--------------------------------------------------------------------------
+    */
 
     respond(500, [
         'success' => false,
