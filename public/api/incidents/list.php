@@ -1,3 +1,4 @@
+
 <?php
 declare(strict_types=1);
 
@@ -65,15 +66,33 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 }
 
 /**
+ * Read the Authorization header.
+ * Different PHP server configurations expose it differently.
+ */
+$authorization = $_SERVER['HTTP_AUTHORIZATION']
+    ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
+    ?? '';
+
+if ($authorization === '' && function_exists('getallheaders')) {
+    $headers = getallheaders();
+
+    foreach ($headers as $name => $value) {
+        if (strtolower($name) === 'authorization') {
+            $authorization = $value;
+            break;
+        }
+    }
+}
+
+/**
  * Require a valid read-only API Bearer token.
  */
 $expectedToken = getenv('INCIDENT_READ_TOKEN');
-$authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
 
 if (
     $expectedToken === false ||
     trim($expectedToken) === '' ||
-    !preg_match('/^Bearer\s+(.+)$/i', $authorization, $matches) ||
+    !preg_match('/^Bearer\s+(.+)$/i', trim($authorization), $matches) ||
     !hash_equals(trim($expectedToken), trim($matches[1]))
 ) {
     mdrrmoIncidentListResponse(401, [
@@ -222,7 +241,6 @@ try {
 
     /**
      * Return incident data.
-     *
      * Both "data" and "incidents" are provided
      * for compatibility with existing clients.
      */
