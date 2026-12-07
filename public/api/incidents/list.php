@@ -1,4 +1,3 @@
-
 <?php
 
 /**
@@ -13,12 +12,12 @@
  * ?type=Flood
  * ?limit=100
  *
- * Authentication:
- * Authorization: Bearer YOUR_INCIDENT_READ_TOKEN
- *
  * Required Render environment variable:
  * INCIDENT_READ_TOKEN
  */
+
+// Buffer output to prevent accidental output from breaking JSON headers.
+ob_start();
 
 header('Content-Type: application/json; charset=utf-8');
 header('Access-Control-Allow-Origin: *');
@@ -33,6 +32,12 @@ function mdrrmoIncidentListResponse(
     int $statusCode,
     array $payload
 ): void {
+
+    // Remove accidental output before sending JSON.
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+
     http_response_code($statusCode);
 
     echo json_encode(
@@ -48,14 +53,14 @@ function mdrrmoIncidentListResponse(
  * Handle CORS preflight requests.
  */
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
-    http_response_code(204);
-    exit;
+    mdrrmoIncidentListResponse(204, []);
 }
 
 /**
  * Only GET requests are allowed.
  */
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
+
     header('Allow: GET, OPTIONS');
 
     mdrrmoIncidentListResponse(405, [
@@ -65,17 +70,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 }
 
 /**
- * Read the Authorization header.
- * Different PHP server configurations expose it differently.
+ * Read Authorization header.
  */
 $authorization = $_SERVER['HTTP_AUTHORIZATION']
     ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION']
     ?? '';
 
-if ($authorization === '' && function_exists('getallheaders')) {
+if (
+    $authorization === '' &&
+    function_exists('getallheaders')
+) {
+
     $headers = getallheaders();
 
     foreach ($headers as $name => $value) {
+
         if (strtolower($name) === 'authorization') {
             $authorization = $value;
             break;
@@ -84,7 +93,7 @@ if ($authorization === '' && function_exists('getallheaders')) {
 }
 
 /**
- * Require a valid read-only API Bearer token.
+ * Validate the read-only API token.
  */
 $expectedToken = getenv('INCIDENT_READ_TOKEN');
 
@@ -101,14 +110,24 @@ $bearerValid = preg_match(
     $matches
 ) === 1;
 
-$tokenMatches = (
+$tokenMatches = false;
+
+if (
     $tokenConfigured &&
     $headerReceived &&
-    $bearerValid &&
-    hash_equals(trim($expectedToken), trim($matches[1]))
-);
+    $bearerValid
+) {
 
-// Log diagnostic results only. Never log actual token values.
+    $tokenMatches = hash_equals(
+        trim($expectedToken),
+        trim($matches[1])
+    );
+}
+
+/**
+ * Safe authentication diagnostics.
+ * Never log actual token values.
+ */
 error_log(
     'MDRRMO AUTH CHECK: ' .
     'token_configured=' . ($tokenConfigured ? 'YES' : 'NO') .
@@ -117,19 +136,11 @@ error_log(
     ', token_matches=' . ($tokenMatches ? 'YES' : 'NO')
 );
 
+/**
+ * Reject unauthorized requests.
+ */
 if (!$tokenMatches) {
-    mdrrmoIncidentListResponse(401, [
-        'success' => false,
-        'message' => 'Unauthorized. A valid Bearer token is required.'
-    ]);
-}
 
-if (
-    $expectedToken === false ||
-    trim($expectedToken) === '' ||
-    !preg_match('/^Bearer\s+(.+)$/i', trim($authorization), $matches) ||
-    !hash_equals(trim($expectedToken), trim($matches[1]))
-) {
     mdrrmoIncidentListResponse(401, [
         'success' => false,
         'message' => 'Unauthorized. A valid Bearer token is required.'
@@ -137,8 +148,9 @@ if (
 }
 
 try {
+
     /**
-     * Load the PostgreSQL connection helper.
+     * Load PostgreSQL connection helper.
      */
     $databaseFile = dirname(__DIR__, 3)
         . '/src/db_connection.php';
@@ -147,6 +159,7 @@ try {
         !is_file($databaseFile) ||
         !is_readable($databaseFile)
     ) {
+
         throw new RuntimeException(
             'Database connection helper not found or unreadable: '
             . $databaseFile
@@ -156,6 +169,7 @@ try {
     require_once $databaseFile;
 
     if (!function_exists('getDatabaseConnection')) {
+
         throw new RuntimeException(
             'getDatabaseConnection() is not defined in db_connection.php.'
         );
@@ -164,13 +178,14 @@ try {
     $pdo = getDatabaseConnection();
 
     if (!$pdo instanceof PDO) {
+
         throw new RuntimeException(
             'Database helper did not return a valid PDO connection.'
         );
     }
 
     /**
-     * Build the incident query.
+     * Build incident query.
      */
     $sql = '
         SELECT
@@ -196,8 +211,12 @@ try {
         isset($_GET['status']) &&
         trim((string) $_GET['status']) !== ''
     ) {
+
         $sql .= ' AND LOWER(status) = LOWER(:status)';
-        $params['status'] = trim((string) $_GET['status']);
+
+        $params['status'] = trim(
+            (string) $_GET['status']
+        );
     }
 
     /**
@@ -207,8 +226,12 @@ try {
         isset($_GET['type']) &&
         trim((string) $_GET['type']) !== ''
     ) {
+
         $sql .= ' AND LOWER(emergency_type) = LOWER(:type)';
-        $params['type'] = trim((string) $_GET['type']);
+
+        $params['type'] = trim(
+            (string) $_GET['type']
+        );
     }
 
     /**
@@ -223,30 +246,38 @@ try {
         FILTER_VALIDATE_INT
     );
 
-    if ($requestedLimit === false || $requestedLimit === null) {
+    if (
+        $requestedLimit === false ||
+        $requestedLimit === null
+    ) {
         $requestedLimit = 100;
     }
 
-    $limit = max(1, min(500, $requestedLimit));
+    $limit = max(
+        1,
+        min(500, $requestedLimit)
+    );
 
     $sql .= '
         ORDER BY reported_at DESC NULLS LAST, incident_id DESC
         LIMIT ' . $limit;
 
     /**
-     * Execute query.
+     * Execute database query.
      */
     $stmt = $pdo->prepare($sql);
+
     $stmt->execute($params);
 
     $incidents = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     /**
-     * Convert database numeric values to JSON numbers.
+     * Convert numeric database values.
      */
     foreach ($incidents as &$incident) {
 
         if (isset($incident['incident_id'])) {
+
             $incident['incident_id'] =
                 (int) $incident['incident_id'];
         }
@@ -255,6 +286,7 @@ try {
             isset($incident['persons_affected']) &&
             is_numeric($incident['persons_affected'])
         ) {
+
             $incident['persons_affected'] =
                 (int) $incident['persons_affected'];
         }
@@ -262,10 +294,12 @@ try {
         foreach (
             ['latitude', 'longitude', 'gps_accuracy'] as $field
         ) {
+
             if (
                 isset($incident[$field]) &&
                 is_numeric($incident[$field])
             ) {
+
                 $incident[$field] =
                     (float) $incident[$field];
             }
@@ -275,22 +309,26 @@ try {
     unset($incident);
 
     /**
-     * Return incident data.
-     * Both "data" and "incidents" are provided
-     * for compatibility with existing clients.
+     * Return incident records.
      */
     mdrrmoIncidentListResponse(200, [
+
         'success' => true,
+
         'message' => 'Emergency reports retrieved successfully.',
+
         'count' => count($incidents),
+
         'data' => $incidents,
+
         'incidents' => $incidents
+
     ]);
 
 } catch (Throwable $e) {
 
     /**
-     * Log technical details on the server only.
+     * Log technical details on Render only.
      */
     error_log(
         'MDRRMO incident list API error: ' .
@@ -298,7 +336,10 @@ try {
     );
 
     mdrrmoIncidentListResponse(500, [
+
         'success' => false,
+
         'message' => 'Unable to retrieve incident reports. Check the Render server logs.'
+
     ]);
 }
