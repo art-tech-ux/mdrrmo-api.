@@ -1,3 +1,4 @@
+
 <?php
 declare(strict_types=1);
 
@@ -12,6 +13,12 @@ declare(strict_types=1);
  * ?status=reported
  * ?type=Flood
  * ?limit=100
+ *
+ * Authentication:
+ * Authorization: Bearer YOUR_INCIDENT_READ_TOKEN
+ *
+ * Required Render environment variable:
+ * INCIDENT_READ_TOKEN
  */
 
 header('Content-Type: application/json; charset=utf-8');
@@ -21,7 +28,7 @@ header('Access-Control-Allow-Headers: Content-Type, Authorization');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
 /**
- * Send a JSON response without conflicting with other API files.
+ * Send a JSON response.
  */
 function mdrrmoIncidentListResponse(
     int $statusCode,
@@ -58,12 +65,27 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     ]);
 }
 
+/**
+ * Require a valid read-only API Bearer token.
+ */
+$expectedToken = getenv('INCIDENT_READ_TOKEN');
+$authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+
+if (
+    $expectedToken === false ||
+    trim($expectedToken) === '' ||
+    !preg_match('/^Bearer\s+(.+)$/i', $authorization, $matches) ||
+    !hash_equals(trim($expectedToken), trim($matches[1]))
+) {
+    mdrrmoIncidentListResponse(401, [
+        'success' => false,
+        'message' => 'Unauthorized. A valid Bearer token is required.'
+    ]);
+}
+
 try {
     /**
      * Load the PostgreSQL connection helper.
-     *
-     * Assumes the deployed structure places src/ at /var/www/src/.
-     * Confirm this path against your Dockerfile.
      */
     $databaseFile = dirname(__DIR__, 3)
         . '/src/db_connection.php';
@@ -116,7 +138,6 @@ try {
 
     /**
      * Optional status filter.
-     * Example: ?status=reported
      */
     if (
         isset($_GET['status']) &&
@@ -128,7 +149,6 @@ try {
 
     /**
      * Optional emergency type filter.
-     * Example: ?type=Flood
      */
     if (
         isset($_GET['type']) &&
@@ -139,8 +159,10 @@ try {
     }
 
     /**
-     * Validate the requested limit.
-     * Default: 100; minimum: 1; maximum: 500.
+     * Validate requested limit.
+     * Default: 100
+     * Minimum: 1
+     * Maximum: 500
      */
     $requestedLimit = filter_input(
         INPUT_GET,
@@ -159,7 +181,7 @@ try {
         LIMIT ' . $limit;
 
     /**
-     * Execute the query.
+     * Execute query.
      */
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
@@ -167,10 +189,10 @@ try {
     $incidents = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
     /**
-     * Convert numeric database values to JSON numbers
-     * for the Command Center map and dashboard.
+     * Convert database numeric values to JSON numbers.
      */
     foreach ($incidents as &$incident) {
+
         if (isset($incident['incident_id'])) {
             $incident['incident_id'] =
                 (int) $incident['incident_id'];
@@ -200,16 +222,21 @@ try {
     unset($incident);
 
     /**
-     * Return the incident data.
+     * Return incident data.
+     *
+     * Both "data" and "incidents" are provided
+     * for compatibility with existing clients.
      */
     mdrrmoIncidentListResponse(200, [
         'success' => true,
         'message' => 'Emergency reports retrieved successfully.',
         'count' => count($incidents),
-        'data' => $incidents
+        'data' => $incidents,
+        'incidents' => $incidents
     ]);
 
 } catch (Throwable $e) {
+
     /**
      * Log technical details on the server only.
      */
