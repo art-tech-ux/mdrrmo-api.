@@ -12,8 +12,9 @@
  * ?type=Flood
  * ?limit=100
  *
- * Required Render environment variable:
+ * Required Render environment variables:
  * INCIDENT_READ_TOKEN
+ * DATABASE_URL
  */
 
 // Buffer output to prevent accidental output from breaking JSON headers.
@@ -33,7 +34,6 @@ function mdrrmoIncidentListResponse(
     array $payload
 ): void {
 
-    // Remove accidental output before sending JSON.
     while (ob_get_level() > 0) {
         ob_end_clean();
     }
@@ -151,9 +151,21 @@ try {
 
     /**
      * Load PostgreSQL connection helper.
+     *
+     * Project structure:
+     *
+     * project/
+     * ├── api/
+     * │   └── incidents/
+     * │       └── list.php
+     * └── src/
+     *     ├── database.php
+     *     └── database_connection.php
+     *
+     * dirname(__DIR__, 2) resolves to the project root.
      */
-    $databaseFile = dirname(__DIR__, 3)
-        . '/src/db_connection.php';
+    $databaseFile = dirname(__DIR__, 2)
+        . '/src/database_connection.php';
 
     if (
         !is_file($databaseFile) ||
@@ -168,13 +180,19 @@ try {
 
     require_once $databaseFile;
 
+    /**
+     * Verify database helper function.
+     */
     if (!function_exists('getDatabaseConnection')) {
 
         throw new RuntimeException(
-            'getDatabaseConnection() is not defined in db_connection.php.'
+            'getDatabaseConnection() is not defined in database_connection.php.'
         );
     }
 
+    /**
+     * Establish PostgreSQL connection.
+     */
     $pdo = getDatabaseConnection();
 
     if (!$pdo instanceof PDO) {
@@ -236,6 +254,7 @@ try {
 
     /**
      * Validate requested limit.
+     *
      * Default: 100
      * Minimum: 1
      * Maximum: 500
@@ -284,6 +303,7 @@ try {
 
         if (
             isset($incident['persons_affected']) &&
+            $incident['persons_affected'] !== null &&
             is_numeric($incident['persons_affected'])
         ) {
 
@@ -329,6 +349,7 @@ try {
 
     /**
      * Log technical details on Render only.
+     * Never expose database credentials to the client.
      */
     error_log(
         'MDRRMO incident list API error: ' .
