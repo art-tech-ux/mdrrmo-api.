@@ -177,7 +177,7 @@ try {
      * This resolves to:
      * /var/www/html/src/db_connection.php
      */
-    $databaseFile = dirname(__DIR__, 3)
+    $databaseFile = dirname(__DIR__, 2)
         . '/src/db_connection.php';
 
     if (
