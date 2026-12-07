@@ -89,6 +89,42 @@ if ($authorization === '' && function_exists('getallheaders')) {
  */
 $expectedToken = getenv('INCIDENT_READ_TOKEN');
 
+$tokenConfigured = (
+    $expectedToken !== false &&
+    trim($expectedToken) !== ''
+);
+
+$headerReceived = trim($authorization) !== '';
+
+$bearerValid = preg_match(
+    '/^Bearer\s+(.+)$/i',
+    trim($authorization),
+    $matches
+) === 1;
+
+$tokenMatches = (
+    $tokenConfigured &&
+    $headerReceived &&
+    $bearerValid &&
+    hash_equals(trim($expectedToken), trim($matches[1]))
+);
+
+// Log diagnostic results only. Never log actual token values.
+error_log(
+    'MDRRMO AUTH CHECK: ' .
+    'token_configured=' . ($tokenConfigured ? 'YES' : 'NO') .
+    ', header_received=' . ($headerReceived ? 'YES' : 'NO') .
+    ', bearer_valid=' . ($bearerValid ? 'YES' : 'NO') .
+    ', token_matches=' . ($tokenMatches ? 'YES' : 'NO')
+);
+
+if (!$tokenMatches) {
+    mdrrmoIncidentListResponse(401, [
+        'success' => false,
+        'message' => 'Unauthorized. A valid Bearer token is required.'
+    ]);
+}
+
 if (
     $expectedToken === false ||
     trim($expectedToken) === '' ||
