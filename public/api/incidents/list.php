@@ -11,13 +11,14 @@
  * ?status=reported
  * ?type=Flood
  * ?limit=100
+ * ?offset=0
  *
  * Required Render environment variables:
  * INCIDENT_READ_TOKEN
  * DATABASE_URL
  */
 
-// Buffer output to prevent accidental output from breaking JSON headers.
+// Buffer output to protect JSON responses.
 ob_start();
 
 header('Content-Type: application/json; charset=utf-8');
@@ -26,8 +27,9 @@ header('Access-Control-Allow-Methods: GET, OPTIONS');
 header('Access-Control-Allow-Headers: Content-Type, Authorization');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 
+
 /**
- * Send a JSON response.
+ * Send JSON response.
  */
 function mdrrmoIncidentListResponse(
     int $statusCode,
@@ -49,15 +51,18 @@ function mdrrmoIncidentListResponse(
     exit;
 }
 
+
 /**
- * Handle CORS preflight requests.
+ * Handle CORS preflight.
  */
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
+
     mdrrmoIncidentListResponse(204, []);
 }
 
+
 /**
- * Only GET requests are allowed.
+ * Allow GET requests only.
  */
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
@@ -65,9 +70,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
 
     mdrrmoIncidentListResponse(405, [
         'success' => false,
-        'message' => 'Method not allowed. Use GET to retrieve incidents.'
+        'message' => 'Method not allowed. Use GET.'
     ]);
 }
+
 
 /**
  * Read Authorization header.
@@ -86,14 +92,16 @@ if (
     foreach ($headers as $name => $value) {
 
         if (strtolower($name) === 'authorization') {
+
             $authorization = $value;
             break;
         }
     }
 }
 
+
 /**
- * Validate the read-only API token.
+ * Validate API token.
  */
 $expectedToken = getenv('INCIDENT_READ_TOKEN');
 
@@ -124,9 +132,10 @@ if (
     );
 }
 
+
 /**
  * Safe authentication diagnostics.
- * Never log actual token values.
+ * Never log actual tokens.
  */
 error_log(
     'MDRRMO AUTH CHECK: ' .
@@ -135,6 +144,7 @@ error_log(
     ', bearer_valid=' . ($bearerValid ? 'YES' : 'NO') .
     ', token_matches=' . ($tokenMatches ? 'YES' : 'NO')
 );
+
 
 /**
  * Reject unauthorized requests.
@@ -147,25 +157,28 @@ if (!$tokenMatches) {
     ]);
 }
 
+
 try {
 
     /**
-     * Load PostgreSQL connection helper.
+     * Load database connection helper.
      *
-     * Project structure:
+     * Actual project structure:
      *
      * project/
-     * ├── api/
-     * │   └── incidents/
-     * │       └── list.php
+     * ├── public/
+     * │   └── api/
+     * │       └── incidents/
+     * │           └── list.php
      * └── src/
      *     ├── database.php
-     *     └── database_connection.php
+     *     └── db_connection.php
      *
-     * dirname(__DIR__, 2) resolves to the project root.
+     * This resolves to:
+     * /var/www/html/src/db_connection.php
      */
-    $databaseFile = dirname(__DIR__, 2)
-        . '/src/database_connection.php';
+    $databaseFile = dirname(__DIR__, 3)
+        . '/src/db_connection.php';
 
     if (
         !is_file($databaseFile) ||
@@ -180,18 +193,20 @@ try {
 
     require_once $databaseFile;
 
+
     /**
-     * Verify database helper function.
+     * Verify database helper.
      */
     if (!function_exists('getDatabaseConnection')) {
 
         throw new RuntimeException(
-            'getDatabaseConnection() is not defined in database_connection.php.'
+            'getDatabaseConnection() is not defined in db_connection.php.'
         );
     }
 
+
     /**
-     * Establish PostgreSQL connection.
+     * Connect to PostgreSQL.
      */
     $pdo = getDatabaseConnection();
 
@@ -201,6 +216,7 @@ try {
             'Database helper did not return a valid PDO connection.'
         );
     }
+
 
     /**
      * Build incident query.
@@ -222,6 +238,7 @@ try {
 
     $params = [];
 
+
     /**
      * Optional status filter.
      */
@@ -230,12 +247,15 @@ try {
         trim((string) $_GET['status']) !== ''
     ) {
 
-        $sql .= ' AND LOWER(status) = LOWER(:status)';
+        $sql .= '
+            AND LOWER(status) = LOWER(:status)
+        ';
 
         $params['status'] = trim(
             (string) $_GET['status']
         );
     }
+
 
     /**
      * Optional emergency type filter.
@@ -245,15 +265,18 @@ try {
         trim((string) $_GET['type']) !== ''
     ) {
 
-        $sql .= ' AND LOWER(emergency_type) = LOWER(:type)';
+        $sql .= '
+            AND LOWER(emergency_type) = LOWER(:type)
+        ';
 
         $params['type'] = trim(
             (string) $_GET['type']
         );
     }
 
+
     /**
-     * Validate requested limit.
+     * Validate limit.
      *
      * Default: 100
      * Minimum: 1
@@ -269,6 +292,7 @@ try {
         $requestedLimit === false ||
         $requestedLimit === null
     ) {
+
         $requestedLimit = 100;
     }
 
@@ -277,9 +301,35 @@ try {
         min(500, $requestedLimit)
     );
 
+
+    /**
+     * Validate offset.
+     */
+    $requestedOffset = filter_input(
+        INPUT_GET,
+        'offset',
+        FILTER_VALIDATE_INT
+    );
+
+    if (
+        $requestedOffset === false ||
+        $requestedOffset === null
+    ) {
+
+        $requestedOffset = 0;
+    }
+
+    $offset = max(0, $requestedOffset);
+
+
+    /**
+     * Order and paginate results.
+     */
     $sql .= '
         ORDER BY reported_at DESC NULLS LAST, incident_id DESC
-        LIMIT ' . $limit;
+        LIMIT ' . $limit . '
+        OFFSET ' . $offset;
+
 
     /**
      * Execute database query.
@@ -289,6 +339,7 @@ try {
     $stmt->execute($params);
 
     $incidents = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
 
     /**
      * Convert numeric database values.
@@ -328,8 +379,9 @@ try {
 
     unset($incident);
 
+
     /**
-     * Return incident records.
+     * Return successful response.
      */
     mdrrmoIncidentListResponse(200, [
 
@@ -345,11 +397,11 @@ try {
 
     ]);
 
+
 } catch (Throwable $e) {
 
     /**
      * Log technical details on Render only.
-     * Never expose database credentials to the client.
      */
     error_log(
         'MDRRMO incident list API error: ' .
